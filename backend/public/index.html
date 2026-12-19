@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Amaxo • AI Road Health Mapping</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --bg-base: #f5f3ee;
+      --bg-sidebar: #faf8f5;
+      --bg-card: #ffffff;
+      --bg-elevated: #f7f5f0;
+      --border-subtle: #e5e0d8;
+      --accent: #d97706;
+      --accent-soft: rgba(217, 119, 6, 0.12);
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-base);
+      background-image: radial-gradient(circle at 85% 0%, rgba(217, 119, 6, 0.08), transparent 46%), radial-gradient(circle at 10% 95%, rgba(180, 83, 9, 0.05), transparent 40%);
+      color: #1c1917;
+      overflow-x: hidden;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+    .card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 3px rgba(28, 25, 23, 0.05);
+    }
+    .card-elevated {
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 0.625rem;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 0.55rem 0.75rem;
+      border-radius: 0.5rem;
+      font-size: 0.85rem;
+      color: #57534e;
+      transition: all 0.15s ease;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .nav-item:hover {
+      background-color: rgba(255, 255, 255, 0.04);
+      color: #1c1917;
+    }
+    .nav-item.active {
+      background-color: var(--accent-soft);
+      border-color: rgba(217, 119, 6, 0.35);
+      color: #b45309;
+      font-weight: 500;
+    }
+    .leaflet-container {
+      background: #ebe7df;
+      font-family: 'Inter', sans-serif;
+    }
+    .leaflet-popup-content-wrapper {
+      background: #ffffff;
+      color: #1c1917;
+      border: 1px solid #e5e0d8;
+      border-radius: 0.625rem;
+      box-shadow: 0 8px 20px rgba(28, 25, 23, 0.12);
+    }
+    .leaflet-popup-tip {
+      background: #ffffff;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f5f3ee;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d6d0c4;
+      border-radius: 999px;
+    }
+    @media print {
+      aside, header, .no-print { display: none !important; }
+      main { margin: 0 !important; padding: 0 !important; }
+      body { background: #ffffff; color: #000000; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebar-backdrop" class="fixed inset-0 bg-black/70 z-30 hidden lg:hidden"></div>
+
+  <!-- Sidebar Navigation -->
+  <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-64 shrink-0 flex flex-col border-r border-[#e5e0d8] bg-[#faf8f5] -translate-x-full lg:translate-x-0 transition-transform duration-200">
+    <div class="h-14 px-4 flex items-center justify-between border-b border-[#e5e0d8]">
+      <div class="flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-700">
+          <i data-lucide="activity" class="w-4 h-4"></i>
+        </span>
+        <div>
+          <div class="text-base font-semibold tracking-tight text-stone-900 leading-none">Amaxo</div>
+        </div>
+      </div>
+      <button id="close-sidebar-btn" class="lg:hidden p-1.5 rounded-md text-stone-600 hover:text-stone-900 hover:bg-stone-900/5" aria-label="Close navigation">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto p-3 space-y-1">
+      <div class="px-2.5 pt-1 pb-1.5 text-[10px] font-mono-tech uppercase tracking-wider text-stone-500">Operations</div>
+      <button class="nav-item active" data-view="map">
+        <span class="flex items-center gap-2.5"><i data-lucide="map" class="w-4 h-4"></i> Live Road Map</span>
+        <span id="badge-map" class="text-[11px] font-mono-tech text-amber-800">9</span>
+      </button>
+    
+      <button class="nav-item" data-view="incidents">
+        <span class="flex items-center gap-2.5"><i data-lucide="alert-triangle" class="w-4 h-4"></i> Incidents</span>
+        <span id="badge-incidents" class="text-[11px] font-mono-tech text-rose-700">4</span>
+      </button>
+
+      <div class="px-2.5 pt-4 pb-1.5 text-[10px] font-mono-tech uppercase tracking-wider text-stone-500">Intelligence</div>
+      <button class="nav-item" data-view="analytics">
+        <span class="flex items-center gap-2.5"><i data-lucide="bar-chart-3" class="w-4 h-4"></i> Analytics</span>
+      </button>
+      <button class="nav-item" data-view="predictions">
+        <span class="flex items-center gap-2.5"><i data-lucide="trending-down" class="w-4 h-4"></i> Predictions</span>
+      </button>
+
+      <div class="px-2.5 pt-4 pb-1.5 text-[10px] font-mono-tech uppercase tracking-wider text-stone-500">Civic Authority</div>
+      <button class="nav-item" data-view="maintenance">
+        <span class="flex items-center gap-2.5"><i data-lucide="wrench" class="w-4 h-4"></i> Maintenance</span>
+        <span id="badge-maintenance" class="text-[11px] font-mono-tech text-amber-700">9</span>
+      </button>
+      <button class="nav-item" data-view="reports">
+        <span class="flex items-center gap-2.5"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Reports &amp; Sync</span>
+      </button>
+    </nav>
+
+    <div class="p-3 border-t border-[#e5e0d8] space-y-2">
+      <div class="px-2.5 py-2 rounded-lg bg-[#f3efe8] border border-[#e5e0d8]">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="text-stone-600">Edge Pipeline</span>
+          <span class="flex items-center gap-1 text-amber-700 font-mono-tech">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span> READY
+          </span>
+        </div>
+        <div class="text-[10px] font-mono-tech text-stone-500 mt-1 truncate">YOLOv8s • MPU-6050 • NEO-6M</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-20 h-14 px-4 lg:px-6 flex items-center justify-between border-b border-[#e5e0d8] bg-[#faf8f5]/90 backdrop-blur">
+      <div class="flex items-center gap-3 min-w-0">
+        <button id="open-sidebar-btn" class="lg:hidden p-1.5 rounded-md text-stone-700 hover:bg-stone-900/5" aria-label="Open navigation">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+        <div class="flex items-center gap-2 text-xs sm:text-sm truncate">
+          <span class="text-stone-500 hidden sm:inline">Bengaluru Corridor Ops</span>
+          <span class="text-slate-600 hidden sm:inline">/</span>
+          <span id="header-breadcrumb" class="font-medium text-stone-900 truncate">Live Road Health Map</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-simulate" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-800 border border-amber-500/35 hover:bg-amber-500/25 transition flex items-center gap-1.5">
+          <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Simulate Telemetry</span>
+          <span class="sm:hidden">Simulate</span>
+        </button>
+        <button id="btn-open-log-modal" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#f5f3ee] text-stone-800 border border-[#d6d0c4] hover:border-amber-500/40 transition flex items-center gap-1.5">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Log Anomaly</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- View Container -->
+    <main class="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5">
+
+      <!-- VIEW 1: LIVE ROAD MAP -->
+      <section id="view-map" class="view-section space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-mono-tech uppercase tracking-wider text-amber-700">Live Corridor Telemetry</div>
+            <h1 class="text-xl font-semibold text-stone-900 mt-0.5">Bengaluru Road Health Map</h1>
+            <p class="text-xs text-stone-600 mt-1">Real-time pothole detections fused with MPU-6050 vibration impulses across 23rd Cross Road, Channasandra, and RR Nagar.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="map-filter-severity" class="bg-[#ffffff] border border-[#d6d0c4] rounded-lg px-2.5 py-1.5 text-xs text-stone-800 focus:outline-none focus:border-amber-500">
+              <option value="ALL">All Severities</option>
+              <option value="HIGH">High Only</option>
+              <option value="MEDIUM">Medium Only</option>
+              <option value="LOW">Low Only</option>
+            </select>
+            <select id="map-filter-status" class="bg-[#ffffff] border border-[#d6d0c4] rounded-lg px-2.5 py-1.5 text-xs text-stone-800 focus:outline-none focus:border-amber-500">
+              <option value="ALL">All Statuses</option>
+              <option value="OPEN">Open</option>
+              <option value="IN_PROGRESS">In Progress</option>
+              <option value="FIXED">Fixed</option>
+            </select>
+            <button id="btn-toggle-basemap" class="px-2.5 py-1.5 rounded-lg text-xs bg-[#ffffff] border border-[#d6d0c4] text-stone-700 hover:text-amber-800 hover:border-amber-500/40 transition">
+              Basemap: Street
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Strip -->
+        <div id="map-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+<!-- AI Route Recommendation Panel -->
+        <div class="card p-4 sm:p-5 space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#e5e0d8]">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono-tech uppercase bg-amber-500/15 text-amber-800 border border-amber-500/35">AI Route Engine</span>
+                <span class="text-[11px] font-mono-tech text-stone-500">Multi-Factor Live Scoring</span>
+              </div>
+              <h2 class="text-base font-semibold text-stone-900 mt-1">Recommended Best Routes</h2>
+              <p class="text-xs text-stone-600">Ranked by live pothole density, surface PCI, street lighting, traffic congestion, and road slope.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <label for="ai-route-mode" class="text-xs text-stone-600 whitespace-nowrap">Optimize for:</label>
+              <select id="ai-route-mode" onchange="renderAiRoutePanel()" class="bg-[#ffffff] border border-amber-500/40 rounded-lg px-3 py-1.5 text-xs font-medium text-amber-900 focus:outline-none">
+                <option value="balanced">Balanced AI (All Factors)</option>
+                <option value="smooth">Smoothest Surface (Low Potholes)</option>
+                <option value="night">Night Safety (Best Street Lights)</option>
+                <option value="fast">Lowest Congestion</option>
+                <option value="slope">Gentlest Slope (EV / Heavy Load)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="ai-best-route-banner" class="rounded-xl p-3.5 bg-amber-50/90 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"></div>
+          <div id="ai-route-cards" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+        </div>
+        <!-- Map + Quick Inspector -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 card overflow-hidden flex flex-col">
+            <div class="px-4 py-2.5 border-b border-[#e5e0d8] flex items-center justify-between text-xs">
+              <span class="font-medium text-stone-800 flex items-center gap-2">
+                <i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-700"></i> Rajarajeshwari Nagar / Channasandra Study Zone
+              </span>
+              <div class="flex items-center gap-3 text-[11px] font-mono-tech text-stone-600">
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>HIGH</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>MED</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>LOW</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>FIXED</span>
+              </div>
+            </div>
+            <div id="leaflet-map" style="height: 460px; width: 100%;"></div>
+          </div>
+
+          <!-- Quick Inspector Card -->
+          <div id="map-inspector" class="card p-4 flex flex-col justify-between space-y-4"></div>
+        </div>
+      </section>
+
+    
+      <!-- VIEW 3: INCIDENTS (SPLIT TRIAGE) -->
+      <section id="view-incidents" class="view-section hidden space-y-5">
+        <div>
+          <div class="text-[11px] font-mono-tech uppercase tracking-wider text-amber-700">Surface Anomaly Triage</div>
+          <h1 class="text-xl font-semibold text-stone-900 mt-0.5">Incident Management</h1>
+          <p class="text-xs text-stone-600 mt-1">Inspect YOLOv8 pothole detections, MPU-6050 peak G-load, GPS telemetry, and verify or resolve work items.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="inc-search" type="text" placeholder="Search road name or ID..." class="bg-[#ffffff] border border-[#d6d0c4] rounded-lg px-3 py-1.5 text-xs text-stone-800 placeholder-slate-500 w-56 focus:outline-none focus:border-amber-500" />
+          <select id="inc-filter-sev" class="bg-[#ffffff] border border-[#d6d0c4] rounded-lg px-2.5 py-1.5 text-xs text-stone-800 focus:outline-none">
+            <option value="ALL">All Severities</option>
+            <option value="HIGH">High</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="LOW">Low</option>
+          </select>
+          <select id="inc-filter-stat" class="bg-[#ffffff] border border-[#d6d0c4] rounded-lg px-2.5 py-1.5 text-xs text-stone-800 focus:outline-none">
+            <option value="ALL">All Statuses</option>
+            <option value="OPEN">Open</option>
+            <option value="IN_PROGRESS">In Progress</option>
+            <option value="FIXED">Fixed</option>
+          </select>
+          <span id="inc-count-label" class="ml-auto text-xs font-mono-tech text-stone-600"></span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-[#e5e0d8] text-[11px] font-mono-tech uppercase text-stone-500 bg-[#f5f3ee]">
+                    <th class="py-2.5 px-3">Incident</th>
+                    <th class="py-2.5 px-3">Severity</th>
+                    <th class="py-2.5 px-3">Conf</th>
+                    <th class="py-2.5 px-3">MPU-6050</th>
+                    <th class="py-2.5 px-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="inc-table-body" class="divide-y divide-[#eae5dc] text-xs"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="inc-detail-panel" class="card p-4 space-y-4"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: ANALYTICS -->
+      <section id="view-analytics" class="view-section hidden space-y-5">
+        <div>
+          <div class="text-[11px] font-mono-tech uppercase tracking-wider text-amber-700">Network Intelligence</div>
+          <h1 class="text-xl font-semibold text-stone-900 mt-0.5">Infrastructure Analytics</h1>
+          <p class="text-xs text-stone-600 mt-1">Live metrics computed from monitored Bengaluru corridors, YOLOv8 detections, and MPU-6050 IMU streams.</p>
+        </div>
+
+        <div id="analytics-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="card p-4">
+            <div class="text-sm font-medium text-stone-900">Road Health &amp; Roughness Trends</div>
+            <div class="text-xs text-stone-600 mb-3">Mean network PCI score vs International Roughness Index (IRI)</div>
+            <div class="relative h-64"><canvas id="chart-health-trend"></canvas></div>
+          </div>
+          <div class="card p-4">
+            <div class="text-sm font-medium text-stone-900">Sensor Vibration Impulse Signature</div>
+            <div class="text-xs text-stone-600 mb-3">Peak MPU-6050 Z-axis G-load recorded across recent detections</div>
+            <div class="relative h-64"><canvas id="chart-imu-wave"></canvas></div>
+          </div>
+        </div>
+
+        <div class="card p-4">
+          <div class="text-sm font-medium text-stone-900">Corridor Health Comparison (PCI Score)</div>
+          <div class="text-xs text-stone-600 mb-3">Live Pavement Condition Index across tracked RR Nagar &amp; Channasandra roads</div>
+          <div class="relative h-64"><canvas id="chart-corridor-bar"></canvas></div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: PREDICTIONS -->
+      <section id="view-predictions" class="view-section hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-mono-tech uppercase tracking-wider text-amber-700">Predictive Maintenance Engine</div>
+            <h1 class="text-xl font-semibold text-stone-900 mt-0.5">Deterioration Forecasts &amp; Risk Prioritization</h1>
+            <p class="text-xs text-stone-600 mt-1">36-month PCI degradation projections and remaining service life estimates per road segment.</p>
+          </div>
+          <select id="pred-road-select" class="bg-[#ffffff] border border-amber-500/40 rounded-lg px-3 py-1.5 text-xs text-amber-900 focus:outline-none"></select>
+        </div>
+
+        <div class="card p-3.5 border-amber-500/25 bg-amber-50/80 flex items-start gap-3 text-xs text-stone-700">
+          <i data-lucide="info" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
+          <div>
+            <span class="font-semibold text-amber-800">Transparent Engineering Degradation Model (PCI Exponential Decay):</span>
+            Projections are computed deterministically from active defect density, severity weightings (High −12, Medium −6, Low −2), and peak MPU-6050 vertical acceleration variance. Critical rebuild threshold is set at <span class="font-mono-tech text-rose-700">PCI ≤ 40</span>.
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 card p-4 flex flex-col justify-between space-y-4">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div id="pred-priority-tag" class="text-[10px] font-mono-tech uppercase text-amber-700">PRIORITY SEGMENT</div>
+                <div id="pred-road-title" class="text-base font-semibold text-stone-900 mt-0.5">23rd Cross Road, Bengaluru</div>
+                <div id="pred-recommendation" class="text-xs text-stone-600 mt-0.5"></div>
+              </div>
+              <span id="pred-condition-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono-tech"></span>
+            </div>
+
+            <div class="relative h-64"><canvas id="chart-prediction"></canvas></div>
+
+            <div id="pred-stats-row" class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#e5e0d8]"></div>
+          </div>
+
+          <div class="card p-4 space-y-4">
+            <div>
+              <div class="text-sm font-medium text-stone-900">Contributing Factor Weights</div>
+              <div class="text-xs text-stone-600 mt-0.5">Explicit breakdown driving this segment's decay rate</div>
+            </div>
+            <div id="pred-factors" class="space-y-4"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: MAINTENANCE -->
+      <section id="view-maintenance" class="view-section hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-mono-tech uppercase tracking-wider text-amber-700">Field Repair Operations</div>
+            <h1 class="text-xl font-semibold text-stone-900 mt-0.5">Authority Portal &amp; Maintenance Queue</h1>
+            <p class="text-xs text-stone-600 mt-1">Prioritize BBMP patching squads, advance repair lifecycles, and track restoration budgets.</p>
+          </div>
+          <div id="maint-filter-pills" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div id="maint-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+        <div id="maint-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- VIEW 7: REPORTS & SYNC -->
+      <section id="view-reports" class="view-section hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-mono-tech uppercase tracking-wider text-amber-700">Municipal Reporting Suite</div>
+            <h1 class="text-xl font-semibold text-stone-900 mt-0.5">Reports, Exports &amp; Live Data Sync</h1>
+            <p class="text-xs text-stone-600 mt-1">Export structured CSV/JSON reports for civic authorities or import live JSON exported from your backend.</p>
+          </div>
+          <div class="flex flex-wrap gap-2 no-print">
+            <button id="btn-import-json" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-800 border border-amber-500/35 hover:bg-amber-500/25 transition flex items-center gap-1.5">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import Backend JSON
+            </button>
+            <button id="btn-export-csv" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#f5f3ee] text-stone-800 border border-[#d6d0c4] hover:border-amber-500/40 transition flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV
+            </button>
+            <button id="btn-export-json" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#f5f3ee] text-stone-800 border border-[#d6d0c4] hover:border-amber-500/40 transition flex items-center gap-1.5">
+              <i data-lucide="code" class="w-3.5 h-3.5"></i> Export JSON
+            </button>
+            <button id="btn-print-report" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#f5f3ee] text-stone-800 border border-[#d6d0c4] hover:border-amber-500/40 transition flex items-center gap-1.5">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print
+            </button>
+          </div>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="px-4 py-3 border-b border-[#e5e0d8] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-mono-tech uppercase text-amber-700">AMAXO INFRASTRUCTURE REPORT • RAJARAJESHWARI NAGAR, BENGALURU</div>
+              <div class="text-sm font-semibold text-stone-900 mt-0.5">Road Condition Assessment</div>
+            </div>
+            <div id="report-meta" class="text-[11px] font-mono-tech text-stone-600"></div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-[#e5e0d8] text-[11px] font-mono-tech uppercase text-stone-500 bg-[#f5f3ee]">
+                  <th class="py-2.5 px-4">Corridor Name</th>
+                  <th class="py-2.5 px-4">Condition</th>
+                  <th class="py-2.5 px-4">PCI Health</th>
+                  <th class="py-2.5 px-4">Est. IRI</th>
+                  <th class="py-2.5 px-4">Active Defects</th>
+                  <th class="py-2.5 px-4">Peak G-Load</th>
+                  <th class="py-2.5 px-4">Low-Clearance</th>
+                </tr>
+              </thead>
+              <tbody id="report-table-body" class="divide-y divide-[#eae5dc] text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Log Manual Anomaly / Work Order -->
+  <div id="modal-log" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
+    <div class="card w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-semibold text-stone-900">Log Road Anomaly</h2>
+        <button id="close-log-modal" class="text-stone-600 hover:text-stone-900"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="form-log-anomaly" class="space-y-3 text-xs">
+        <div>
+          <label class="block text-stone-600 mb-1">Road Segment</label>
+          <select id="log-road" class="w-full bg-[#faf8f5] border border-[#d6d0c4] rounded-lg px-3 py-2 text-stone-800">
+            <option value="23rd Cross Road, Bengaluru">23rd Cross Road, Bengaluru</option>
+            <option value="Dr. Vishnuvardhan Road, Bengaluru">Dr. Vishnuvardhan Road, Bengaluru</option>
+            <option value="Channasandra Main Road, Bengaluru">Channasandra Main Road, Bengaluru</option>
+            <option value="Uttarahalli Main Road, Bengaluru">Uttarahalli Main Road, Bengaluru</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-stone-600 mb-1">Severity</label>
+            <select id="log-severity" class="w-full bg-[#faf8f5] border border-[#d6d0c4] rounded-lg px-3 py-2 text-stone-800">
+              <option value="HIGH">HIGH</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="LOW">LOW</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-stone-600 mb-1">MPU-6050 Z-Axis (g)</label>
+            <input id="log-accel" type="number" step="0.05" min="1.0" max="5.0" value="2.85" required class="w-full bg-[#faf8f5] border border-[#d6d0c4] rounded-lg px-3 py-2 text-stone-800" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-stone-600 mb-1">Latitude</label>
+            <input id="log-lat" type="number" step="0.00001" value="12.9024" required class="w-full bg-[#faf8f5] border border-[#d6d0c4] rounded-lg px-3 py-2 text-stone-800 font-mono-tech" />
+          </div>
+          <div>
+            <label class="block text-stone-600 mb-1">Longitude</label>
+            <input id="log-lng" type="number" step="0.00001" value="77.5194" required class="w-full bg-[#faf8f5] border border-[#d6d0c4] rounded-lg px-3 py-2 text-stone-800 font-mono-tech" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancel-log-modal" class="px-3 py-2 rounded-lg bg-[#f5f3ee] text-stone-700 border border-[#d6d0c4]">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-500">Save Detection</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Import Backend JSON -->
+  <div id="modal-import" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
+    <div class="card w-full max-w-lg p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-semibold text-stone-900">Import Live Backend JSON</h2>
+        <button id="close-import-modal" class="text-stone-600 hover:text-stone-900"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-xs text-stone-600">Paste the JSON response from your backend's <span class="font-mono-tech text-amber-800">/api/detections</span> endpoint (either the full object with <span class="font-mono-tech">{"detections":[...]}</span> or a raw JSON array) to load your real Supabase records into every chart and map pin.</p>
+      <textarea id="import-json-input" rows="7" placeholder='{"count": 9, "detections": [...]}' class="w-full bg-[#faf8f5] border border-[#d6d0c4] rounded-lg p-3 text-xs font-mono-tech text-stone-800 focus:outline-none focus:border-amber-500"></textarea>
+      <div id="import-error" class="text-xs text-rose-700 hidden"></div>
+      <div class="flex justify-end gap-2">
+        <button type="button" id="cancel-import-modal" class="px-3 py-2 rounded-lg bg-[#f5f3ee] text-stone-700 border border-[#d6d0c4] text-xs">Cancel</button>
+        <button type="button" id="confirm-import-json" class="px-4 py-2 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-500 text-xs">Load Records</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-lg bg-[#1c1917] border border-amber-500/40 text-xs text-amber-900 shadow-xl flex items-center gap-2"></div>
+
+  <script>
+    const INITIAL_DETECTIONS = [
+      { id: 1, created_at: "2026-12-11T17:40:26Z", lat: 12.90120, lng: 77.51860, road_name: "23rd Cross Road, Bengaluru", severity: "HIGH", confidence: 0.91, bbox_area_ratio: 0.15, accel_z: 2.65, status: "OPEN", est_cost: 85000 },
+      { id: 2, created_at: "2026-12-11T18:55:05Z", lat: 12.90055, lng: 77.51766, road_name: "23rd Cross Road, Bengaluru", severity: "MEDIUM", confidence: 0.96, bbox_area_ratio: 0.05, accel_z: 2.31, status: "IN_PROGRESS", est_cost: 42000 },
+      { id: 3, created_at: "2026-12-11T18:55:07Z", lat: 12.90271, lng: 77.51817, road_name: "Channasandra Main Road, Bengaluru", severity: "HIGH", confidence: 0.85, bbox_area_ratio: 0.11, accel_z: 2.71, status: "OPEN", est_cost: 92000 },
+      { id: 4, created_at: "2026-12-11T18:55:08Z", lat: 12.90701, lng: 77.52421, road_name: "Uttarahalli Main Road, Bengaluru", severity: "HIGH", confidence: 0.80, bbox_area_ratio: 0.11, accel_z: 2.71, status: "OPEN", est_cost: 110000 },
+      { id: 5, created_at: "2026-12-11T18:55:09Z", lat: 12.90193, lng: 77.51934, road_name: "23rd Cross Road, Bengaluru", severity: "LOW", confidence: 0.80, bbox_area_ratio: 0.02, accel_z: 1.31, status: "FIXED", est_cost: 18000 },
+      { id: 6, created_at: "2026-12-11T18:55:10Z", lat: 12.90420, lng: 77.51675, road_name: "Channasandra Main Road, Bengaluru", severity: "LOW", confidence: 0.96, bbox_area_ratio: 0.02, accel_z: 1.55, status: "OPEN", est_cost: 22000 },
+      { id: 7, created_at: "2026-12-11T18:55:11Z", lat: 12.90840, lng: 77.52636, road_name: "Uttarahalli Main Road, Bengaluru", severity: "LOW", confidence: 0.78, bbox_area_ratio: 0.02, accel_z: 1.32, status: "FIXED", est_cost: 19000 },
+      { id: 8, created_at: "2026-12-11T18:55:12Z", lat: 12.90339, lng: 77.52074, road_name: "Dr. Vishnuvardhan Road, Bengaluru", severity: "MEDIUM", confidence: 0.91, bbox_area_ratio: 0.05, accel_z: 2.29, status: "OPEN", est_cost: 54000 },
+      { id: 9, created_at: "2026-12-11T18:55:14Z", lat: 12.90270, lng: 77.51920, road_name: "Dr. Vishnuvardhan Road, Bengaluru", severity: "HIGH", confidence: 0.89, bbox_area_ratio: 0.14, accel_z: 3.36, status: "OPEN", est_cost: 135000 }
+    ];
+
+    const state = {
+      detections: loadSavedDetections(),
+      activeView: "map",
+      selectedId: 9,
+      basemap: "street",
+      maintFilter: "ALL",
+      selectedPredRoad: null,
+      charts: {},
+      map: null,
+      tileLayerBase: null,
+      tileLayerRef: null,
+      markerLayer: null
+    };
+
+    function loadSavedDetections() {
+      try {
+        const raw = localStorage.getItem("amaxo_road_health_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return INITIAL_DETECTIONS.map(d => ({ ...d }));
+    }
+
+    function saveDetections() {
+      try {
+        localStorage.setItem("amaxo_road_health_v1", JSON.stringify(state.detections));
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>${msg}</span>`;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+    }
+
+    function computeRoadSummaries() {
+      const map = {};
+      for (const d of state.detections) {
+        const road = d.road_name || "Unknown Corridor";
+        if (!map[road]) {
+          map[road] = { road_name: road, high: 0, medium: 0, low: 0, openTotal: 0, fixed: 0, peakG: 1.0 };
+        }
+        map[road].peakG = Math.max(map[road].peakG, Number(d.accel_z) || 1.0);
+        if (d.status === "FIXED") {
+          map[road].fixed += 1;
+        } else {
+          map[road].openTotal += 1;
+          if (d.severity === "HIGH") map[road].high += 1;
+          else if (d.severity === "MEDIUM") map[road].medium += 1;
+          else map[road].low += 1;
+        }
+      }
+      return Object.values(map).map(r => {
+        const penalty = r.high * 14 + r.medium * 7 + r.low * 2.5;
+        const pci = Math.max(12, Math.round(100 - penalty));
+        const iri = Number((1.4 + ((100 - pci) / 100) * 6.2).toFixed(2));
+        const condition = pci >= 75 ? "GOOD" : pci >= 50 ? "MODERATE" : "SEVERE";
+        const decayRate = 0.015 + r.high * 0.014 + r.medium * 0.006;
+        return { ...r, pci, iri, condition, decayRate };
+      }).sort((a, b) => a.pci - b.pci);
+    }
+
+    function sevBadge(sev) {
+      if (sev === "HIGH") return `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-rose-500/15 text-rose-700 border border-rose-500/30">HIGH</span>`;
+      if (sev === "MEDIUM") return `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-amber-500/15 text-amber-700 border border-amber-500/30">MEDIUM</span>`;
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">LOW</span>`;
+    }
+
+    function statusBadge(st) {
+      if (st === "FIXED") return `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-sky-500/15 text-sky-800 border border-sky-500/30">FIXED</span>`;
+      if (st === "IN_PROGRESS") return `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-amber-500/15 text-amber-800 border border-amber-500/30">IN_PROGRESS</span>`;
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-slate-500/15 text-stone-700 border border-slate-500/30">OPEN</span>`;
+    }
+
+    function updateStatus(id, newStatus) {
+      const item = state.detections.find(d => d.id === id);
+      if (!item) return;
+      item.status = newStatus;
+      saveDetections();
+      renderAll();
+      showToast(`Incident #${id} updated to ${newStatus}`);
+    }
+
+    function initMap() {
+      state.map = L.map("leaflet-map", { zoomControl: true }).setView([12.9027, 77.5192], 15);
+      setBasemap("street");
+      state.markerLayer = L.layerGroup().addTo(state.map);
+    }
+
+function setBasemap(mode) {
+      state.basemap = mode;
+      if (state.tileLayerBase) state.map.removeLayer(state.tileLayerBase);
+      if (state.tileLayerRef) state.map.removeLayer(state.tileLayerRef);
+      state.tileLayerRef = null;
+
+      if (mode === "satellite") {
+        state.tileLayerBase = L.tileLayer(
+          "https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          { attribution: "Esri World Imagery", maxNativeZoom: 17, maxZoom: 19 }
+        ).addTo(state.map);
+        state.tileLayerRef = L.tileLayer(
+          "https://services.arcgisonline.com/arcgis/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+          { maxNativeZoom: 16, maxZoom: 19 }
+        ).addTo(state.map);
+        document.getElementById("btn-toggle-basemap").textContent = "Basemap: Satellite";
+      } else if (mode === "dark") {
+        state.tileLayerBase = L.tileLayer(
+          "https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+          { attribution: "Esri, HERE, Garmin, OSM", maxNativeZoom: 15, maxZoom: 19 }
+        ).addTo(state.map);
+        state.tileLayerRef = L.tileLayer(
+          "https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+          { maxNativeZoom: 15, maxZoom: 19 }
+        ).addTo(state.map);
+        document.getElementById("btn-toggle-basemap").textContent = "Basemap: Dark";
+      } else if (mode === "topo") {
+        state.tileLayerBase = L.tileLayer(
+          "https://services.arcgisonline.com/arcgis/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+          { attribution: "Esri World Topographic Map", maxNativeZoom: 16, maxZoom: 19 }
+        ).addTo(state.map);
+        document.getElementById("btn-toggle-basemap").textContent = "Basemap: Topo";
+      } else {
+        state.tileLayerBase = L.tileLayer(
+          "https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+          { attribution: "Esri World Street Map", maxNativeZoom: 16, maxZoom: 19 }
+        ).addTo(state.map);
+        document.getElementById("btn-toggle-basemap").textContent = "Basemap: Street";
+      }
+    }
+    function renderMapView() {
+      const sev = document.getElementById("map-filter-severity").value;
+      const stat = document.getElementById("map-filter-status").value;
+      const filtered = state.detections.filter(d => (sev === "ALL" || d.severity === sev) && (stat === "ALL" || d.status === stat));
+
+      const roads = computeRoadSummaries();
+      const openCount = state.detections.filter(d => d.status !== "FIXED").length;
+      const highActive = state.detections.filter(d => d.severity === "HIGH" && d.status !== "FIXED").length;
+      const avgPci = roads.length ? Math.round(roads.reduce((a, b) => a + b.pci, 0) / roads.length) : 100;
+
+      document.getElementById("map-kpis").innerHTML = `
+        <div class="card p-3.5">
+          <div class="text-[11px] text-stone-600">Logged Anomalies</div>
+          <div class="text-2xl font-semibold text-stone-900 font-mono-tech mt-1">${state.detections.length}</div>
+          <div class="text-[11px] text-amber-700 mt-0.5">${roads.length} active corridors</div>
+        </div>
+        <div class="card p-3.5">
+          <div class="text-[11px] text-stone-600">Active High-Severity</div>
+          <div class="text-2xl font-semibold text-rose-700 font-mono-tech mt-1">${highActive}</div>
+          <div class="text-[11px] text-stone-500 mt-0.5">Priority BBMP triage</div>
+        </div>
+        <div class="card p-3.5">
+          <div class="text-[11px] text-stone-600">Open Repairs</div>
+          <div class="text-2xl font-semibold text-amber-700 font-mono-tech mt-1">${openCount}</div>
+          <div class="text-[11px] text-stone-500 mt-0.5">${state.detections.length - openCount} verified fixed</div>
+        </div>
+        <div class="card p-3.5">
+          <div class="text-[11px] text-stone-600">Network Health (PCI)</div>
+          <div class="text-2xl font-semibold text-amber-800 font-mono-tech mt-1">${avgPci}<span class="text-sm text-stone-500">/100</span></div>
+          <div class="text-[11px] text-stone-500 mt-0.5">Bengaluru study area</div>
+        </div>
+      `;
+
+      state.markerLayer.clearLayers();
+      const bounds = [];
+      for (const d of filtered) {
+        const fill = d.status === "FIXED" ? "#38bdf8" : d.severity === "HIGH" ? "#f43f5e" : d.severity === "MEDIUM" ? "#f59e0b" : "#10b981";
+        const marker = L.circleMarker([d.lat, d.lng], {
+          radius: d.id === state.selectedId ? 10 : 7.5,
+          color: "#ffffff",
+          weight: d.id === state.selectedId ? 2.5 : 1.5,
+          fillColor: fill,
+          fillOpacity: 0.92
+        });
+        marker.bindPopup(`
+          <div class="text-xs space-y-1 min-w-[180px]">
+            <div class="font-semibold text-amber-800">#${d.id} • ${d.road_name}</div>
+            <div>Severity: <b>${d.severity}</b> | Status: <b>${d.status}</b></div>
+            <div class="font-mono-tech text-[11px] text-stone-600">MPU-6050: ${d.accel_z}g • Conf: ${Math.round((d.confidence || 0.85) * 100)}%</div>
+          </div>
+        `);
+        marker.on("click", () => {
+          state.selectedId = d.id;
+          renderMapView();
+        });
+        marker.addTo(state.markerLayer);
+        bounds.push([d.lat, d.lng]);
+      }
+      if (bounds.length > 0 && !window.__didInitialFit) {
+        state.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
+        window.__didInitialFit = true;
+      }
+
+      const sel = state.detections.find(d => d.id === state.selectedId) || filtered[0] || state.detections[0];
+     renderAiRoutePanel();
+      renderInspectorCard(document.getElementById("map-inspector"), sel);
+    }
+
+    function renderWireframeSvg(d) {
+      const stroke = d.severity === "HIGH" ? "#f43f5e" : d.severity === "MEDIUM" ? "#f59e0b" : "#10b981";
+      return `
+        <svg viewBox="0 0 320 120" class="w-full h-28 rounded-lg bg-[#faf8f5] border border-[#e5e0d8]">
+          <line x1="0" y1="95" x2="320" y2="95" stroke="#e5e0d8" stroke-width="1"/>
+          <line x1="60" y1="20" x2="20" y2="120" stroke="#e5e0d8" stroke-width="1"/>
+          <line x1="160" y1="20" x2="160" y2="120" stroke="#e5e0d8" stroke-width="1"/>
+          <line x1="260" y1="20" x2="300" y2="120" stroke="#e5e0d8" stroke-width="1"/>
+          <ellipse cx="160" cy="68" rx="44" ry="20" fill="${stroke}" fill-opacity="0.12" stroke="${stroke}" stroke-width="2" stroke-dasharray="6 4"/>
+          <ellipse cx="160" cy="68" rx="22" ry="9" fill="none" stroke="${stroke}" stroke-width="1.2"/>
+          <text x="12" y="18" fill="#57534e" font-size="9" font-family="JetBrains Mono, monospace">YOLOv8s • BBOX ${(d.bbox_area_ratio * 100).toFixed(1)}% • CONF ${Math.round((d.confidence || 0.88) * 100)}%</text>
+          <text x="12" y="110" fill="#b45309" font-size="9" font-family="JetBrains Mono, monospace">MPU-6050 Z-PEAK: ${d.accel_z}g</text>
+        </svg>
+      `;
+    }
+
+    function renderInspectorCard(container, d) {
+      if (!d) {
+        container.innerHTML = `<div class="text-xs text-stone-600">Select a pin or row to inspect telemetry.</div>`;
+        return;
+      }
+      container.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-mono-tech text-amber-700">INC-AMX-${String(d.id).padStart(2, "0")} • POTHOLE</div>
+              <div class="text-sm font-semibold text-stone-900 mt-0.5">${d.road_name}</div>
+            </div>
+            ${sevBadge(d.severity)}
+          </div>
+          ${renderWireframeSvg(d)}
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="card-elevated p-2.5">
+              <div class="text-[10px] text-stone-500">Coordinates</div>
+              <div class="font-mono-tech text-[11px] text-stone-800 mt-0.5">${Number(d.lat).toFixed(5)} N<br/>${Number(d.lng).toFixed(5)} E</div>
+            </div>
+            <div class="card-elevated p-2.5">
+              <div class="text-[10px] text-stone-500">MPU-6050 Impulse</div>
+              <div class="font-mono-tech text-sm text-amber-800 mt-0.5">${d.accel_z} g</div>
+            </div>
+            <div class="card-elevated p-2.5">
+              <div class="text-[10px] text-stone-500">YOLO Confidence</div>
+              <div class="font-mono-tech text-sm text-stone-800 mt-0.5">${Math.round((d.confidence || 0.88) * 100)}%</div>
+            </div>
+            <div class="card-elevated p-2.5">
+              <div class="text-[10px] text-stone-500">Repair Status</div>
+              <div class="mt-1">${statusBadge(d.status)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="pt-3 border-t border-[#e5e0d8] flex flex-wrap gap-2">
+          <button data-action-status="IN_PROGRESS" data-id="${d.id}" class="flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-medium bg-amber-500/15 text-amber-800 border border-amber-500/30 hover:bg-amber-500/25">Dispatch Crew</button>
+          <button data-action-status="FIXED" data-id="${d.id}" class="flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-medium bg-amber-500/15 text-amber-800 border border-amber-500/30 hover:bg-amber-500/25">Mark Fixed</button>
+          <button data-action-status="OPEN" data-id="${d.id}" class="py-1.5 px-2.5 rounded-lg text-[11px] font-medium bg-[#f5f3ee] text-stone-600 border border-[#d6d0c4] hover:text-stone-900">Re-open</button>
+        </div>
+      `;
+      container.querySelectorAll("[data-action-status]").forEach(btn => {
+        btn.addEventListener("click", () => updateStatus(Number(btn.dataset.id), btn.dataset.actionStatus));
+      });
+    }
+
+    function renderRoutingView() {
+      const vehicle = document.getElementById("vehicle-select").value;
+      const roads = computeRoadSummaries();
+      const labels = {
+        hatchback: "Hatchback / Low-Clearance Sedan (~165 mm): Flags any road with active HIGH-severity potholes or PCI below 70.",
+        crossover: "Compact Crossover (~185 mm): Flags roads with 2+ HIGH-severity potholes or PCI below 55.",
+        suv: "SUV / High-Clearance (~210 mm+): Passable on most segments; warns only when PCI drops below 40."
+      };
+      document.getElementById("routing-banner").innerHTML = `
+        <i data-lucide="shield-alert" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
+        <div><span class="font-semibold text-amber-800">Active Clearance Profile:</span> ${labels[vehicle]}</div>
+      `;
+
+      document.getElementById("routing-cards").innerHTML = roads.map(r => {
+        let verdict = "SAFE ROUTE", cls = "bg-emerald-500/15 text-emerald-800 border-emerald-500/30", note = "Smooth ride expected for this vehicle class.";
+        if (vehicle === "hatchback") {
+          if (r.high >= 1 || r.pci < 70) { verdict = "REROUTE RECOMMENDED"; cls = "bg-rose-500/15 text-rose-700 border-rose-500/30"; note = "High underbody scrape risk detected on this corridor."; }
+          else if (r.pci < 85) { verdict = "PROCEED WITH CAUTION"; cls = "bg-amber-500/15 text-amber-800 border-amber-500/30"; note = "Moderate surface deformities—maintain slow speed."; }
+        } else if (vehicle === "crossover") {
+          if (r.high >= 2 || r.pci < 55) { verdict = "REROUTE RECOMMENDED"; cls = "bg-rose-500/15 text-rose-700 border-rose-500/30"; note = "Multiple severe craters detected along wheel track."; }
+          else if (r.high >= 1 || r.pci < 75) { verdict = "PROCEED WITH CAUTION"; cls = "bg-amber-500/15 text-amber-800 border-amber-500/30"; note = "Isolated deep pothole—avoid left lane."; }
+        } else {
+          if (r.pci < 40) { verdict = "ROUGH CORRIDOR"; cls = "bg-amber-500/15 text-amber-800 border-amber-500/30"; note = "Severe degradation; expect heavy suspension load."; }
+        }
+
+        return `
+          <div class="card p-4 space-y-3">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="text-sm font-semibold text-stone-900">${r.road_name}</div>
+                <div class="text-[11px] font-mono-tech text-stone-600 mt-0.5">PCI ${r.pci}/100 • IRI ${r.iri} m/km • Peak ${r.peakG}g</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-md text-[10px] font-mono-tech border ${cls} shrink-0">${verdict}</span>
+            </div>
+            <p class="text-xs text-stone-600">${note}</p>
+            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-[#e5e0d8] text-center font-mono-tech text-xs">
+              <div class="card-elevated py-1.5"><span class="text-rose-700 font-semibold">${r.high}</span> <span class="text-[10px] text-stone-500">HIGH</span></div>
+              <div class="card-elevated py-1.5"><span class="text-amber-700 font-semibold">${r.medium}</span> <span class="text-[10px] text-stone-500">MED</span></div>
+              <div class="card-elevated py-1.5"><span class="text-emerald-700 font-semibold">${r.low}</span> <span class="text-[10px] text-stone-500">LOW</span></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+      lucide.createIcons();
+    }
+
+    function renderIncidentsView() {
+      const q = document.getElementById("inc-search").value.trim().toLowerCase();
+      const sev = document.getElementById("inc-filter-sev").value;
+      const stat = document.getElementById("inc-filter-stat").value;
+
+      const filtered = state.detections.filter(d => {
+        const matchQ = !q || d.road_name.toLowerCase().includes(q) || String(d.id).includes(q);
+        return matchQ && (sev === "ALL" || d.severity === sev) && (stat === "ALL" || d.status === stat);
+      });
+
+      document.getElementById("inc-count-label").textContent = `Showing ${filtered.length} of ${state.detections.length} incidents`;
+
+      const tbody = document.getElementById("inc-table-body");
+      tbody.innerHTML = filtered.map(d => `
+        <tr data-row-id="${d.id}" class="cursor-pointer hover:bg-stone-900/[0.03] ${d.id === state.selectedId ? "bg-amber-500/10" : ""}">
+          <td class="py-2.5 px-3">
+            <div class="font-medium text-stone-900">${d.road_name}</div>
+            <div class="text-[10px] font-mono-tech text-stone-500">ID #${d.id} • ${Number(d.lat).toFixed(4)}, ${Number(d.lng).toFixed(4)}</div>
+          </td>
+          <td class="py-2.5 px-3">${sevBadge(d.severity)}</td>
+          <td class="py-2.5 px-3 font-mono-tech text-stone-700">${Math.round((d.confidence || 0.85) * 100)}%</td>
+          <td class="py-2.5 px-3 font-mono-tech text-amber-800">${d.accel_z}g</td>
+          <td class="py-2.5 px-3">${statusBadge(d.status)}</td>
+        </tr>
+      `).join("");
+
+      tbody.querySelectorAll("tr[data-row-id]").forEach(row => {
+        row.addEventListener("click", () => {
+          state.selectedId = Number(row.dataset.rowId);
+          renderIncidentsView();
+        });
+      });
+
+      const sel = filtered.find(d => d.id === state.selectedId) || filtered[0];
+      renderInspectorCard(document.getElementById("inc-detail-panel"), sel);
+    }
+
+    function destroyChart(key) {
+      if (state.charts[key]) {
+        state.charts[key].destroy();
+        state.charts[key] = null;
+      }
+    }
+
+    function renderAnalyticsView() {
+      const roads = computeRoadSummaries();
+      const fixedCount = state.detections.filter(d => d.status === "FIXED").length;
+      const resRate = state.detections.length ? Math.round((fixedCount / state.detections.length) * 100) : 0;
+      const avgPci = roads.length ? Math.round(roads.reduce((a, b) => a + b.pci, 0) / roads.length) : 100;
+
+      document.getElementById("analytics-kpis").innerHTML = `
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Monitored Corridors</div><div class="text-2xl font-semibold text-stone-900 font-mono-tech mt-1">${roads.length}</div><div class="text-[11px] text-stone-500">RR Nagar &amp; Channasandra</div></div>
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Active Anomalies</div><div class="text-2xl font-semibold text-amber-700 font-mono-tech mt-1">${state.detections.length - fixedCount}</div><div class="text-[11px] text-stone-500">Open + In-Progress</div></div>
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Mean Network PCI</div><div class="text-2xl font-semibold text-amber-800 font-mono-tech mt-1">${avgPci}</div><div class="text-[11px] text-stone-500">Scale 0–100</div></div>
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Maintenance Resolution</div><div class="text-2xl font-semibold text-emerald-700 font-mono-tech mt-1">${resRate}%</div><div class="text-[11px] text-stone-500">${fixedCount}/${state.detections.length} verified fixed</div></div>
+      `;
+
+      destroyChart("trend");
+      state.charts.trend = new Chart(document.getElementById("chart-health-trend"), {
+        type: "line",
+        data: {
+          labels: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+          datasets: [
+            { label: "Health Score (PCI)", data: [88, 85, 83, 81, 79, avgPci], borderColor: "#d97706", backgroundColor: "rgba(251,191,36,0.14)", tension: 0.35, yAxisID: "y" },
+            { label: "Mean IRI (m/km)", data: [2.4, 2.7, 3.0, 3.3, 3.6, Number((1.4 + ((100 - avgPci) / 100) * 6.2).toFixed(2))], borderColor: "#f59e0b", tension: 0.35, yAxisID: "y1" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#44403c", font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: "#57534e" }, grid: { color: "#eae5dc" } },
+            y: { min: 0, max: 100, ticks: { color: "#b45309" }, grid: { color: "#eae5dc" } },
+            y1: { position: "right", min: 0, max: 8, ticks: { color: "#b45309" }, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      const recent = state.detections.slice(0, 10).reverse();
+      destroyChart("imu");
+      state.charts.imu = new Chart(document.getElementById("chart-imu-wave"), {
+        type: "line",
+        data: {
+          labels: recent.map(d => `#${d.id}`),
+          datasets: [{
+            label: "MPU-6050 Z-Axis Peak (g)",
+            data: recent.map(d => d.accel_z),
+            borderColor: "#f59e0b",
+            backgroundColor: "rgba(245, 158, 11, 0.15)",
+            fill: true,
+            tension: 0.4,
+            pointRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#44403c", font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: "#57534e" }, grid: { color: "#eae5dc" } },
+            y: { min: 0, max: 4, ticks: { color: "#57534e" }, grid: { color: "#eae5dc" } }
+          }
+        }
+      });
+
+      destroyChart("bar");
+      state.charts.bar = new Chart(document.getElementById("chart-corridor-bar"), {
+        type: "bar",
+        data: {
+          labels: roads.map(r => r.road_name.replace(", Bengaluru", "")),
+          datasets: [{
+            label: "PCI Health Score",
+            data: roads.map(r => r.pci),
+            backgroundColor: roads.map(r => r.pci >= 75 ? "#10b981" : r.pci >= 50 ? "#f59e0b" : "#f43f5e"),
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#44403c", font: { size: 11 } }, grid: { display: false } },
+            y: { min: 0, max: 100, ticks: { color: "#57534e" }, grid: { color: "#eae5dc" } }
+          }
+        }
+      });
+    }
+
+    function renderPredictionsView() {
+      const roads = computeRoadSummaries();
+      const select = document.getElementById("pred-road-select");
+      if (!state.selectedPredRoad || !roads.some(r => r.road_name === state.selectedPredRoad)) {
+        state.selectedPredRoad = roads[0]?.road_name || "";
+      }
+      select.innerHTML = roads.map(r => `<option value="${r.road_name}" ${r.road_name === state.selectedPredRoad ? "selected" : ""}>${r.road_name}</option>`).join("");
+
+      const road = roads.find(r => r.road_name === state.selectedPredRoad) || roads[0];
+      if (!road) return;
+
+      const months = Array.from({ length: 37 }, (_, i) => i);
+      const curve = months.map(m => Number((road.pci * Math.exp(-road.decayRate * m)).toFixed(1)));
+      const rebuildMonth = months.find((_, idx) => curve[idx] <= 40);
+      const m3 = curve[3];
+      const monthlyDrop = Number((road.pci - curve[1]).toFixed(1));
+
+      document.getElementById("pred-road-title").textContent = road.road_name;
+      document.getElementById("pred-recommendation").textContent = road.pci < 60
+        ? "Schedule full-depth structural patching and binder overlay within 14–30 days."
+        : "Routine preventive crack-sealing recommended during next maintenance cycle.";
+
+      const badge = document.getElementById("pred-condition-badge");
+      badge.textContent = road.condition;
+      badge.className = "px-2.5 py-1 rounded-full text-[11px] font-mono-tech border " + (
+        road.condition === "SEVERE" ? "bg-rose-500/15 text-rose-700 border-rose-500/30"
+        : road.condition === "MODERATE" ? "bg-amber-500/15 text-amber-800 border-amber-500/30"
+        : "bg-emerald-500/15 text-emerald-800 border-emerald-500/30"
+      );
+
+      document.getElementById("pred-stats-row").innerHTML = `
+        <div><div class="text-[10px] text-stone-500">Current Health</div><div class="text-base font-semibold font-mono-tech text-stone-900 mt-0.5">${road.pci}/100</div></div>
+        <div><div class="text-[10px] text-stone-500">90-Day Forecast</div><div class="text-base font-semibold font-mono-tech text-amber-700 mt-0.5">${m3}/100</div></div>
+        <div><div class="text-[10px] text-stone-500">Initial Decay</div><div class="text-base font-semibold font-mono-tech text-rose-700 mt-0.5">-${monthlyDrop} pts/mo</div></div>
+        <div><div class="text-[10px] text-stone-500">Est. Service Life</div><div class="text-base font-semibold font-mono-tech text-amber-800 mt-0.5">${road.pci <= 40 ? "Immediate" : (rebuildMonth ? rebuildMonth + " months" : "36+ months")}</div></div>
+      `;
+
+      const factors = [
+        { name: "Surface Roughness (IRI)", pct: Math.min(48, Math.round(road.iri * 7)), desc: `Estimated IRI ${road.iri} m/km accelerates dynamic axle fatigue.` },
+        { name: "Active Defect Density", pct: Math.min(34, 10 + road.high * 9 + road.medium * 4), desc: `${road.openTotal} active anomalies (${road.high} high, ${road.medium} medium).` },
+        { name: "IMU Vibration Signature", pct: Math.min(25, Math.round(road.peakG * 6)), desc: `Peak MPU-6050 Z-axis impulse ${road.peakG}g from telemetry.` },
+        { name: "Urban Traffic Multiplier", pct: 16, desc: "Sustained commuter & heavy bus wheel loads along Bengaluru arterials." }
+      ];
+      document.getElementById("pred-factors").innerHTML = factors.map(f => `
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-stone-800 font-medium">${f.name}</span>
+            <span class="font-mono-tech text-amber-800">${f.pct}%</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-[#e7e2da] overflow-hidden">
+            <div class="h-full rounded-full bg-amber-400" style="width: ${f.pct * 2}%"></div>
+          </div>
+          <div class="text-[11px] text-stone-500 mt-1">${f.desc}</div>
+        </div>
+      `).join("");
+
+      destroyChart("pred");
+      state.charts.pred = new Chart(document.getElementById("chart-prediction"), {
+        type: "line",
+        data: {
+          labels: months.map(m => m === 0 ? "Now" : `+${m}m`),
+          datasets: [
+            { label: "Projected PCI", data: curve, borderColor: "#f97316", backgroundColor: "rgba(249, 115, 22, 0.12)", fill: true, tension: 0.35, pointRadius: 2 },
+            { label: "Critical Rebuild (PCI 40)", data: months.map(() => 40), borderColor: "#f43f5e", borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#44403c", font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: "#57534e", maxTicksLimit: 8 }, grid: { color: "#eae5dc" } },
+            y: { min: 0, max: 100, ticks: { color: "#57534e" }, grid: { color: "#eae5dc" } }
+          }
+        }
+      });
+    }
+
+    function renderMaintenanceView() {
+      const pills = ["ALL", "OPEN", "IN_PROGRESS", "FIXED"];
+      document.getElementById("maint-filter-pills").innerHTML = pills.map(p => `
+        <button data-maint-pill="${p}" class="px-3 py-1 rounded-full text-xs font-mono-tech border transition ${state.maintFilter === p ? "bg-amber-500/20 text-amber-800 border-amber-500/40" : "bg-[#ffffff] text-stone-600 border-[#d6d0c4] hover:text-stone-900"}">${p}</button>
+      `).join("");
+      document.querySelectorAll("[data-maint-pill]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.maintFilter = btn.dataset.maintPill;
+          renderMaintenanceView();
+        });
+      });
+
+      const openOrProg = state.detections.filter(d => d.status !== "FIXED").length;
+      const totalEst = state.detections.reduce((s, d) => s + (d.est_cost || 45000), 0);
+      const spent = state.detections.filter(d => d.status === "FIXED").reduce((s, d) => s + (d.est_cost || 45000), 0);
+
+      document.getElementById("maint-kpis").innerHTML = `
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Total Work Orders</div><div class="text-2xl font-semibold text-stone-900 font-mono-tech mt-1">${state.detections.length}</div></div>
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Active / Pending</div><div class="text-2xl font-semibold text-amber-700 font-mono-tech mt-1">${openOrProg}</div></div>
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Estimated Budget</div><div class="text-2xl font-semibold text-amber-800 font-mono-tech mt-1">₹${(totalEst / 100000).toFixed(2)}L</div></div>
+        <div class="card p-3.5"><div class="text-[11px] text-stone-600">Verified Spend</div><div class="text-2xl font-semibold text-emerald-700 font-mono-tech mt-1">₹${(spent / 100000).toFixed(2)}L</div></div>
+      `;
+
+      const list = state.detections.filter(d => state.maintFilter === "ALL" || d.status === state.maintFilter);
+      document.getElementById("maint-list").innerHTML = list.map(d => {
+        const nextAction = d.status === "OPEN"
+          ? `<button data-adv-id="${d.id}" data-adv-st="IN_PROGRESS" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-800 border border-amber-500/30 hover:bg-amber-500/25">Start Work</button>`
+          : d.status === "IN_PROGRESS"
+          ? `<button data-adv-id="${d.id}" data-adv-st="FIXED" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-800 border border-amber-500/30 hover:bg-amber-500/25">Verify Repair</button>`
+          : `<span class="text-xs font-mono-tech text-sky-700 flex items-center gap-1"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Verified</span>`;
+
+        return `
+          <div class="card p-4 flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-[10px] font-mono-tech text-stone-500">MNT-2026-${String(d.id).padStart(2, "0")} • BBMP RR NAGAR SQUAD</div>
+                <div class="text-sm font-semibold text-stone-900 mt-0.5">${d.road_name}</div>
+                <div class="text-xs text-stone-600 mt-1">GPS ${Number(d.lat).toFixed(4)}, ${Number(d.lng).toFixed(4)} • MPU ${d.accel_z}g</div>
+              </div>
+              ${sevBadge(d.severity)}
+            </div>
+            <div class="flex items-center justify-between pt-2.5 border-t border-[#e5e0d8]">
+              <div class="flex items-center gap-2 text-xs font-mono-tech text-stone-700">
+                ${statusBadge(d.status)}
+                <span>Est. ₹${(d.est_cost || 45000).toLocaleString("en-IN")}</span>
+              </div>
+              ${nextAction}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.querySelectorAll("[data-adv-id]").forEach(btn => {
+        btn.addEventListener("click", () => updateStatus(Number(btn.dataset.advId), btn.dataset.advSt));
+      });
+      lucide.createIcons();
+    }
+
+    function renderReportsView() {
+      const roads = computeRoadSummaries();
+      const avgPci = roads.length ? (roads.reduce((a, b) => a + b.pci, 0) / roads.length).toFixed(1) : "100.0";
+      document.getElementById("report-meta").textContent = `Network Health Index: ${avgPci}/100 • Corridors: ${roads.length} • Records: ${state.detections.length}`;
+
+      document.getElementById("report-table-body").innerHTML = roads.map(r => `
+        <tr class="hover:bg-stone-900/[0.02]">
+          <td class="py-2.5 px-4 font-medium text-stone-900">${r.road_name}</td>
+          <td class="py-2.5 px-4 font-mono-tech ${r.condition === "SEVERE" ? "text-rose-700" : r.condition === "MODERATE" ? "text-amber-700" : "text-emerald-700"}">${r.condition}</td>
+          <td class="py-2.5 px-4 font-mono-tech text-stone-900">${r.pci}/100</td>
+          <td class="py-2.5 px-4 font-mono-tech text-stone-700">${r.iri} m/km</td>
+          <td class="py-2.5 px-4 font-mono-tech text-stone-700">${r.openTotal} (${r.high} high)</td>
+          <td class="py-2.5 px-4 font-mono-tech text-amber-800">${r.peakG}g</td>
+          <td class="py-2.5 px-4 font-mono-tech ${r.high === 0 && r.pci >= 70 ? "text-emerald-700" : "text-rose-700"}">${r.high === 0 && r.pci >= 70 ? "SAFE" : "AVOID"}</td>
+        </tr>
+      `).join("");
+    }
+
+    function updateBadges() {
+      document.getElementById("badge-map").textContent = state.detections.length;
+      document.getElementById("badge-incidents").textContent = state.detections.filter(d => d.severity === "HIGH" && d.status !== "FIXED").length;
+      document.getElementById("badge-maintenance").textContent = state.detections.filter(d => d.status !== "FIXED").length;
+    }
+
+    function renderAll() {
+      updateBadges();
+      if (state.activeView === "map") renderMapView();
+      if (state.activeView === "routing") renderRoutingView();
+      if (state.activeView === "incidents") renderIncidentsView();
+      if (state.activeView === "analytics") renderAnalyticsView();
+      if (state.activeView === "predictions") renderPredictionsView();
+      if (state.activeView === "maintenance") renderMaintenanceView();
+      if (state.activeView === "reports") renderReportsView();
+    }
+
+    function switchView(view) {
+      state.activeView = view;
+      document.querySelectorAll(".view-section").forEach(s => s.classList.add("hidden"));
+      document.getElementById(`view-${view}`).classList.remove("hidden");
+      document.querySelectorAll(".nav-item").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.view === view);
+      });
+      const titles = {
+        map: "Live Road Health Map",
+        routing: "Vehicle-Specific Routing",
+        incidents: "Incident Management",
+        analytics: "Infrastructure Analytics",
+        predictions: "Predictive Maintenance",
+        maintenance: "Maintenance Management",
+        reports: "Reports & Live Sync"
+      };
+      document.getElementById("header-breadcrumb").textContent = titles[view] || view;
+      closeMobileSidebar();
+      renderAll();
+      if (view === "map" && state.map) {
+        setTimeout(() => state.map.invalidateSize(), 60);
+      }
+    }
+
+    function openMobileSidebar() {
+      document.getElementById("sidebar").classList.remove("-translate-x-full");
+      document.getElementById("sidebar-backdrop").classList.remove("hidden");
+    }
+    function closeMobileSidebar() {
+      document.getElementById("sidebar").classList.add("-translate-x-full");
+      document.getElementById("sidebar-backdrop").classList.add("hidden");
+    }
+
+    function simulateTelemetry() {
+      const roads = [
+        { name: "23rd Cross Road, Bengaluru", lat: 12.9016, lng: 77.5190 },
+        { name: "Dr. Vishnuvardhan Road, Bengaluru", lat: 12.9029, lng: 77.5195 },
+        { name: "Channasandra Main Road, Bengaluru", lat: 12.9039, lng: 77.5169 },
+        { name: "Uttarahalli Main Road, Bengaluru", lat: 12.9076, lng: 77.5251 }
+      ];
+      const pick = roads[Math.floor(Math.random() * roads.length)];
+      const sev = ["HIGH", "MEDIUM", "LOW"][Math.floor(Math.random() * 3)];
+      const accel = sev === "HIGH" ? (2.5 + Math.random() * 0.9) : sev === "MEDIUM" ? (1.8 + Math.random() * 0.6) : (1.2 + Math.random() * 0.5);
+      const nextId = state.detections.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+      const rec = {
+        id: nextId,
+        created_at: new Date().toISOString(),
+        lat: Number((pick.lat + (Math.random() - 0.5) * 0.0018).toFixed(5)),
+        lng: Number((pick.lng + (Math.random() - 0.5) * 0.0018).toFixed(5)),
+        road_name: pick.name,
+        severity: sev,
+        confidence: Number((0.78 + Math.random() * 0.19).toFixed(2)),
+        bbox_area_ratio: sev === "HIGH" ? 0.13 : sev === "MEDIUM" ? 0.06 : 0.02,
+        accel_z: Number(accel.toFixed(2)),
+        status: "OPEN",
+        est_cost: sev === "HIGH" ? 95000 : sev === "MEDIUM" ? 48000 : 20000
+      };
+      state.detections.unshift(rec);
+      state.selectedId = rec.id;
+      saveDetections();
+      renderAll();
+      showToast(`Telemetry received: #${rec.id} ${rec.severity} on ${rec.road_name} (${rec.accel_z}g)`);
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      lucide.createIcons();
+      initMap();
+
+      document.querySelectorAll(".nav-item").forEach(btn => {
+        btn.addEventListener("click", () => switchView(btn.dataset.view));
+      });
+      document.getElementById("open-sidebar-btn").addEventListener("click", openMobileSidebar);
+      document.getElementById("close-sidebar-btn").addEventListener("click", closeMobileSidebar);
+      document.getElementById("sidebar-backdrop").addEventListener("click", closeMobileSidebar);
+
+      document.getElementById("map-filter-severity").addEventListener("change", renderMapView);
+      document.getElementById("map-filter-status").addEventListener("change", renderMapView);
+     document.getElementById("btn-toggle-basemap").addEventListener("click", () => {
+        const order = ["street", "satellite", "topo", "dark"];
+        const next = order[(order.indexOf(state.basemap) + 1) % order.length];
+        setBasemap(next);
+      });
+
+      
+      document.getElementById("inc-search").addEventListener("input", renderIncidentsView);
+      document.getElementById("inc-filter-sev").addEventListener("change", renderIncidentsView);
+      document.getElementById("inc-filter-stat").addEventListener("change", renderIncidentsView);
+      document.getElementById("pred-road-select").addEventListener("change", (e) => {
+        state.selectedPredRoad = e.target.value;
+        renderPredictionsView();
+      });
+
+      document.getElementById("btn-simulate").addEventListener("click", simulateTelemetry);
+
+      // Log Modal
+      const logModal = document.getElementById("modal-log");
+      document.getElementById("btn-open-log-modal").addEventListener("click", () => {
+        logModal.classList.remove("hidden");
+        logModal.classList.add("flex");
+      });
+      const closeLog = () => { logModal.classList.add("hidden"); logModal.classList.remove("flex"); };
+      document.getElementById("close-log-modal").addEventListener("click", closeLog);
+      document.getElementById("cancel-log-modal").addEventListener("click", closeLog);
+      document.getElementById("form-log-anomaly").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const sev = document.getElementById("log-severity").value;
+        const nextId = state.detections.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+        const rec = {
+          id: nextId,
+          created_at: new Date().toISOString(),
+          road_name: document.getElementById("log-road").value,
+          severity: sev,
+          accel_z: Number(document.getElementById("log-accel").value),
+          lat: Number(document.getElementById("log-lat").value),
+          lng: Number(document.getElementById("log-lng").value),
+          confidence: 0.94,
+          bbox_area_ratio: sev === "HIGH" ? 0.14 : sev === "MEDIUM" ? 0.06 : 0.02,
+          status: "OPEN",
+          est_cost: sev === "HIGH" ? 90000 : sev === "MEDIUM" ? 45000 : 20000
+        };
+        state.detections.unshift(rec);
+        state.selectedId = rec.id;
+        saveDetections();
+        closeLog();
+        renderAll();
+        showToast(`Logged anomaly #${rec.id} on ${rec.road_name}`);
+      });
+
+      // Import JSON Modal
+      const impModal = document.getElementById("modal-import");
+      const impErr = document.getElementById("import-error");
+      document.getElementById("btn-import-json").addEventListener("click", () => {
+        impErr.classList.add("hidden");
+        impModal.classList.remove("hidden");
+        impModal.classList.add("flex");
+      });
+      const closeImp = () => { impModal.classList.add("hidden"); impModal.classList.remove("flex"); };
+      document.getElementById("close-import-modal").addEventListener("click", closeImp);
+      document.getElementById("cancel-import-modal").addEventListener("click", closeImp);
+      document.getElementById("confirm-import-json").addEventListener("click", () => {
+        try {
+          const parsed = JSON.parse(document.getElementById("import-json-input").value);
+          const arr = Array.isArray(parsed) ? parsed : parsed.detections;
+          if (!Array.isArray(arr) || arr.length === 0) throw new Error("Expected a non-empty detections array.");
+          state.detections = arr.map((d, idx) => ({
+            id: Number(d.id) || idx + 1,
+            created_at: d.created_at || new Date().toISOString(),
+            lat: Number(d.lat) || 12.902,
+            lng: Number(d.lng) || 77.519,
+            road_name: d.road_name || "23rd Cross Road, Bengaluru",
+            severity: String(d.severity || "MEDIUM").toUpperCase(),
+            confidence: Number(d.confidence) || 0.85,
+            bbox_area_ratio: Number(d.bbox_area_ratio) || 0.06,
+            accel_z: Number(d.accel_z) || 2.1,
+            status: String(d.status || "OPEN").toUpperCase(),
+            est_cost: d.severity === "HIGH" ? 95000 : d.severity === "MEDIUM" ? 48000 : 20000
+          }));
+          state.selectedId = state.detections[0].id;
+          window.__didInitialFit = false;
+          saveDetections();
+          closeImp();
+          renderAll();
+          showToast(`Imported ${state.detections.length} live backend records!`);
+        } catch (err) {
+          impErr.textContent = "Invalid JSON: " + err.message;
+          impErr.classList.remove("hidden");
+        }
+      });
+
+      // Exports & Print
+      document.getElementById("btn-export-csv").addEventListener("click", () => {
+        const headers = ["id", "road_name", "severity", "status", "accel_z", "confidence", "lat", "lng"];
+        const rows = state.detections.map(d => headers.map(h => `"${String(d[h] ?? "").replace(/"/g, '""')}"`).join(","));
+        downloadFile("amaxo_road_health.csv", [headers.join(","), ...rows].join("\n"), "text/csv");
+        showToast("Exported amaxo_road_health.csv");
+      });
+      document.getElementById("btn-export-json").addEventListener("click", () => {
+        downloadFile("amaxo_road_health.json", JSON.stringify({ count: state.detections.length, detections: state.detections }, null, 2), "application/json");
+        showToast("Exported amaxo_road_health.json");
+      });
+      document.getElementById("btn-print-report").addEventListener("click", () => window.print());
+
+      renderAll();
+    });
+    // --- LIVE SUPABASE BACKEND SYNC ---
+    const _origRenderWireframe = renderWireframeSvg;
+    renderWireframeSvg = function (d) {
+      if (d && d.image_url) {
+        return `<img src="${d.image_url}" alt="Pothole snapshot" class="w-full h-36 object-cover rounded-lg border border-[#e5e0d8]" />`;
+      }
+      return _origRenderWireframe(d);
+    };
+
+    async function loadLiveFromBackend() {
+      try {
+        const res = await fetch("/api/detections");
+        if (!res.ok) return;
+        const json = await res.json();
+        if (Array.isArray(json.detections) && json.detections.length > 0) {
+          state.detections = json.detections.map((d) => ({
+            ...d,
+            lat: Number(d.lat),
+            lng: Number(d.lng),
+            accel_z: Number(d.accel_z || 2.0),
+            confidence: Number(d.confidence || 0.85),
+            bbox_area_ratio: Number(d.bbox_area_ratio || 0.06),
+            est_cost: d.severity === "HIGH" ? 95000 : d.severity === "MEDIUM" ? 48000 : 20000,
+          }));
+          state.selectedId = state.detections[0].id;
+          window.__didInitialFit = false;
+          renderAll();
+          showToast(`Synced ${state.detections.length} live records from Supabase`);
+        }
+      } catch (err) {
+        console.warn("Live sync fallback:", err);
+      }
+    }
+
+    const _origUpdateStatus = updateStatus;
+    updateStatus = async function (id, newStatus) {
+      _origUpdateStatus(id, newStatus);
+      try {
+        await fetch(`/api/detections/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: newStatus }),
+        });
+      } catch (err) {
+        showToast("Updated locally (backend sync failed)");
+      }
+    };
+
+    window.addEventListener("load", loadLiveFromBackend);
+ const CORRIDOR_ENV = {
+      "23rd Cross Road, Bengaluru": { lighting: 88, congestion: 32, slope: 2.1, eta: "6 min" },
+      "Channasandra Main Road, Bengaluru": { lighting: 74, congestion: 58, slope: 3.4, eta: "8 min" },
+      "Uttarahalli Main Road, Bengaluru": { lighting: 92, congestion: 44, slope: 1.8, eta: "7 min" },
+      "Dr. Vishnuvardhan Road, Bengaluru": { lighting: 68, congestion: 66, slope: 4.5, eta: "11 min" }
+    };
+
+    const AI_WEIGHTS = {
+      balanced: { quality: 0.28, potholes: 0.26, lighting: 0.16, congestion: 0.18, slope: 0.12 },
+      smooth:   { quality: 0.36, potholes: 0.40, lighting: 0.08, congestion: 0.08, slope: 0.08 },
+      night:    { quality: 0.18, potholes: 0.22, lighting: 0.42, congestion: 0.10, slope: 0.08 },
+      fast:     { quality: 0.15, potholes: 0.15, lighting: 0.10, congestion: 0.50, slope: 0.10 },
+      slope:    { quality: 0.20, potholes: 0.20, lighting: 0.10, congestion: 0.12, slope: 0.38 }
+    };
+
+    function focusCorridorOnMap(lat, lng, roadName) {
+      if (!state.map) return;
+      state.map.flyTo([lat, lng], 16, { duration: 0.8 });
+      document.getElementById("leaflet-map")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      showToast(`Focused map on ${roadName}`);
+    }
+
+    function renderAiRoutePanel() {
+      const bannerEl = document.getElementById("ai-best-route-banner");
+      const cardsEl = document.getElementById("ai-route-cards");
+      const modeEl = document.getElementById("ai-route-mode");
+      if (!bannerEl || !cardsEl || !modeEl) return;
+
+      const mode = modeEl.value || "balanced";
+      const w = AI_WEIGHTS[mode];
+      const roads = computeRoadSummaries();
+
+      const scored = roads.map(r => {
+        const env = CORRIDOR_ENV[r.road_name] || { lighting: 78, congestion: 45, slope: 2.8, eta: "9 min" };
+        const pts = state.detections.filter(d => d.road_name === r.road_name);
+        const center = pts.length
+          ? [pts.reduce((s, p) => s + Number(p.lat), 0) / pts.length, pts.reduce((s, p) => s + Number(p.lng), 0) / pts.length]
+          : [12.9027, 77.5192];
+
+        const potholeScore = Math.max(10, 100 - (r.high * 28 + r.medium * 14 + r.low * 5));
+        const congestionScore = Math.max(5, 100 - env.congestion);
+        const slopeScore = Math.max(15, Math.round(100 - env.slope * 13));
+
+        const aiScore = Math.round(
+          r.pci * w.quality +
+          potholeScore * w.potholes +
+          env.lighting * w.lighting +
+          congestionScore * w.congestion +
+          slopeScore * w.slope
+        );
+
+        const congestLabel = env.congestion <= 35 ? "Light" : env.congestion <= 60 ? "Moderate" : "Heavy";
+        const slopeLabel = env.slope <= 2.2 ? "Flat" : env.slope <= 3.8 ? "Mild" : "Steep";
+
+        return { ...r, env, center, potholeScore, congestionScore, slopeScore, aiScore, congestLabel, slopeLabel };
+      }).sort((a, b) => b.aiScore - a.aiScore);
+
+      if (!scored.length) {
+        bannerEl.innerHTML = `<div class="text-xs text-stone-600">No corridor data available yet.</div>`;
+        cardsEl.innerHTML = "";
+        return;
+      }
+
+      const best = scored[0];
+      bannerEl.innerHTML = `
+        <div class="space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono-tech font-semibold bg-emerald-600 text-white">AI TOP PICK</span>
+            <span class="text-sm font-semibold text-stone-900">${best.road_name}</span>
+          </div>
+          <p class="text-xs text-stone-700">
+            Best overall corridor (${best.aiScore}/100): <b>PCI ${best.pci}</b>,<b>${best.high} high-severity ${best.high === 1 ? "pothole" : "potholes"}</b> , <b>${best.env.lighting}% street lighting</b>, <b>${best.congestLabel.toLowerCase()} traffic</b>, and a <b>${best.env.slope}% grade</b>.
+          </p>
+        </div>
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="text-right">
+            <div class="text-[10px] font-mono-tech uppercase text-stone-500">Est. Time</div>
+            <div class="text-sm font-mono-tech font-semibold text-amber-800">${best.env.eta}</div>
+          </div>
+          <button onclick="focusCorridorOnMap(${best.center[0]}, ${best.center[1]}, '${best.road_name.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600 text-white hover:bg-amber-700 transition">
+            Focus on Map
+          </button>
+        </div>
+      `;
+
+      const bar = (val, color) => `
+        <div class="w-full h-1.5 rounded-full bg-[#e8e3da] overflow-hidden mt-1">
+          <div class="h-full rounded-full ${color}" style="width:${Math.max(8, Math.min(100, val))}%"></div>
+        </div>
+      `;
+
+      cardsEl.innerHTML = scored.map((r, idx) => {
+        const rankBadge = idx === 0
+          ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-emerald-500/15 text-emerald-800 border border-emerald-500/30">#1 RECOMMENDED</span>`
+          : r.aiScore >= 65
+            ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-amber-500/15 text-amber-800 border border-amber-500/30">#${idx + 1} ALTERNATE</span>`
+            : `<span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-rose-500/15 text-rose-700 border border-rose-500/30">#${idx + 1} AVOID</span>`;
+
+        const scoreColor = r.aiScore >= 78 ? "text-emerald-700" : r.aiScore >= 62 ? "text-amber-700" : "text-rose-700";
+
+        return `
+          <div class="card-elevated p-3.5 flex flex-col justify-between space-y-3 ${idx === 0 ? "ring-1 ring-amber-500/40 bg-white" : ""}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                ${rankBadge}
+                <div class="text-sm font-semibold text-stone-900 mt-1.5 truncate">${r.road_name}</div>
+                <div class="text-[11px] font-mono-tech text-stone-500">${r.env.eta} • ${r.openTotal} open defects</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-xl font-bold font-mono-tech ${scoreColor} leading-none">${r.aiScore}</div>
+                <div class="text-[10px] font-mono-tech text-stone-500">AI SCORE</div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 text-[11px]">
+              <div>
+                <div class="flex justify-between text-stone-600"><span>Street Quality</span><span class="font-mono-tech text-stone-800">${r.pci}/100</span></div>
+                ${bar(r.pci, r.pci >= 75 ? "bg-emerald-500" : r.pci >= 55 ? "bg-amber-500" : "bg-rose-500")}
+              </div>
+              <div>
+                <div class="flex justify-between text-stone-600"><span>Potholes</span><span class="font-mono-tech text-stone-800">${r.high}H / ${r.medium}M</span></div>
+                ${bar(r.potholeScore, r.potholeScore >= 75 ? "bg-emerald-500" : r.potholeScore >= 50 ? "bg-amber-500" : "bg-rose-500")}
+              </div>
+              <div>
+                <div class="flex justify-between text-stone-600"><span>Street Lights</span><span class="font-mono-tech text-stone-800">${r.env.lighting}%</span></div>
+                ${bar(r.env.lighting, r.env.lighting >= 80 ? "bg-amber-500" : "bg-stone-400")}
+              </div>
+              <div>
+                <div class="flex justify-between text-stone-600"><span>Congestion</span><span class="font-mono-tech text-stone-800">${r.congestLabel}</span></div>
+                ${bar(r.congestionScore, r.congestionScore >= 65 ? "bg-emerald-500" : r.congestionScore >= 40 ? "bg-amber-500" : "bg-rose-500")}
+              </div>
+              <div class="col-span-2">
+                <div class="flex justify-between text-stone-600"><span>Slope / Gradient</span><span class="font-mono-tech text-stone-800">${r.env.slope}% (${r.slopeLabel})</span></div>
+                ${bar(r.slopeScore, r.slopeScore >= 70 ? "bg-sky-500" : "bg-amber-500")}
+              </div>
+            </div>
+
+            <button onclick="focusCorridorOnMap(${r.center[0]}, ${r.center[1]}, '${r.road_name.replace(/'/g, "\\'")}')" class="w-full py-1.5 rounded-lg text-[11px] font-medium bg-white text-stone-700 border border-[#d6d0c4] hover:border-amber-500/50 hover:text-amber-800 transition">
+              View Corridor on Map
+            </button>
+          </div>
+        `;
+      }).join("");
+    }
+ </script>
+</body>
+</html>
